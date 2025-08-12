@@ -1,11 +1,11 @@
-package handlers
+package session
 
 import (
 	"context"
 	"sync"
-
 	"tech-mmo/server/internal/ecs"
 	pb "tech-mmo/server/proto/proto"
+	"tech-mmo/server/socket/transport"
 
 	"nhooyr.io/websocket"
 )
@@ -24,9 +24,7 @@ type Hub struct {
 	sessions map[string]*Session
 }
 
-func NewHub() *Hub {
-	return &Hub{sessions: make(map[string]*Session)}
-}
+func NewHub() *Hub { return &Hub{sessions: make(map[string]*Session)} }
 
 var GlobalHub = NewHub()
 
@@ -34,7 +32,6 @@ func (h *Hub) Register(sessionID string, conn *websocket.Conn, ctx context.Conte
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sessions[sessionID] = &Session{Conn: conn, Ctx: ctx, State: st}
-
 }
 
 func (h *Hub) Unregister(sessionID string) {
@@ -69,20 +66,6 @@ func (h *Hub) WithSession(sessionID string, fn func(s *Session)) {
 	fn(s)
 }
 
-// SendJSON writes an envelope to the session connection with per-session write lock.
-func (h *Hub) SendJSON(sessionID string, v any) error {
-	var err error
-	h.WithSession(sessionID, func(s *Session) {
-		if s == nil {
-			return
-		}
-		s.WriteMu.Lock()
-		defer s.WriteMu.Unlock()
-		_ = v
-	})
-	return err
-}
-
 // Helper to send a projects list
 func (h *Hub) SendProjectsList(sessionID string, items []*pb.ProjectSummary) error {
 	var err error
@@ -92,7 +75,7 @@ func (h *Hub) SendProjectsList(sessionID string, items []*pb.ProjectSummary) err
 		}
 		s.WriteMu.Lock()
 		defer s.WriteMu.Unlock()
-		err = WritePB(s.Ctx, s.Conn, &pb.Envelope{Payload: &pb.Envelope_ProjectsList{ProjectsList: &pb.ProjectsList{Items: items}}})
+		err = transport.WritePB(s.Ctx, s.Conn, &pb.Envelope{Payload: &pb.Envelope_ProjectsList{ProjectsList: &pb.ProjectsList{Items: items}}})
 	})
 	return err
 }

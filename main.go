@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,10 +11,12 @@ import (
 	"tech-mmo/server/internal/config"
 	"tech-mmo/server/internal/content"
 	"tech-mmo/server/internal/ecs"
+	"tech-mmo/server/internal/logging"
 	"tech-mmo/server/internal/persistence"
 	"tech-mmo/server/internal/server/httpserver"
 	"tech-mmo/server/internal/sim"
-	"tech-mmo/server/socket/handlers"
+	session "tech-mmo/server/socket/handlers/session"
+	"tech-mmo/server/socket/transport"
 
 	"gorm.io/gorm"
 )
@@ -29,52 +30,60 @@ func main() {
 	// Load config
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		logger := logging.New(logging.Config{Level: "info", Format: "pretty"})
+		logger.Error("config load failed", "err", err)
+		os.Exit(1)
 	}
+	logger := logging.New(logging.Config{Level: cfg.Log.Level, Format: cfg.Log.Format})
 
 	// Optional DB
 	var dbHandle *gorm.DB
 	if cfg.PostgresDSN != "" {
 		db, err := persistence.ConnectDSN(cfg.PostgresDSN)
 		if err != nil {
-			log.Fatalf("db connect: %v", err)
+			logger.Error("db connect", "err", err)
+			os.Exit(1)
 		}
 		if err := persistence.AutoMigrate(db); err != nil {
-			log.Fatalf("db migrate: %v", err)
+			logger.Error("db migrate", "err", err)
+			os.Exit(1)
 		}
-		log.Println("db connected and migrated")
+		logger.Info("db connected and migrated")
 		dbHandle = db
 	}
 
 	// Load content store
 	contentStore, err := content.LoadFromDir(cfg.ContentDir)
 	if err != nil {
-		log.Fatalf("content load: %v", err)
+		logger.Error("content load", "err", err)
+		os.Exit(1)
 	}
 
 	// ECS world and engine
 	world := ecs.NewWorld()
 	// Bootstrap world from DB snapshot (players, projects)
 	if err := bootstrap.BootstrapWorldFromDB(ctx, world, dbHandle); err != nil {
-		log.Fatalf("bootstrap world: %v", err)
+		logger.Error("bootstrap world", "err", err)
+		os.Exit(1)
 	}
 	// Player factory now handled in socket handlers
 	engine := sim.NewEngine(world)
 	// start global sim loop
 	go sim.RunLoop(ctx, engine, 250*time.Millisecond)
 
-	mux := httpserver.NewMux(world, engine, handlers.Services{World: world, Content: contentStore})
+	mux := httpserver.NewMux(world, engine, transport.Services{World: world, Content: contentStore, Logger: logger})
 	// Background snapshot persister
 	persistence.StartSnapshotPersister(ctx, world, dbHandle, 2*time.Second)
 
 	// Start periodic server-snapshot broadcaster for all sessions
-	handlers.StartSnapshotBroadcaster(ctx, world)
+	session.StartSnapshotBroadcaster(ctx, world, logger)
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: mux}
 	go func() {
-		log.Println("listening on :8080")
+		logger.Info("listening", "addr", cfg.HTTPAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server error: %v", err)
+			logger.Error("server error", "err", err)
+			os.Exit(1)
 		}
 	}()
 

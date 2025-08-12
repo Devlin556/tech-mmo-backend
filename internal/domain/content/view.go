@@ -1,4 +1,4 @@
-package contentdomain
+package content
 
 import (
 	"tech-mmo/server/internal/content"

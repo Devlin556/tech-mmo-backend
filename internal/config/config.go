@@ -10,9 +10,15 @@ import (
 )
 
 type Config struct {
-	HTTPAddr    string `yaml:"http_addr"`
-	PostgresDSN string `yaml:"postgres_dsn"`
-	ContentDir  string `yaml:"content_dir"`
+	HTTPAddr    string    `yaml:"http_addr"`
+	PostgresDSN string    `yaml:"postgres_dsn"`
+	ContentDir  string    `yaml:"content_dir"`
+	Log         LogConfig `yaml:"log"`
+}
+
+type LogConfig struct {
+	Level  string `yaml:"level"`  // debug|info|warn|error
+	Format string `yaml:"format"` // pretty|json
 }
 
 // Load reads configuration from a single root-level file.
