@@ -48,6 +48,8 @@ type ProductType struct {
 	Requirements       ProductRequirements       `json:"requirements,omitempty"`
 	RequiredCategories []string                  `json:"required_categories,omitempty"`
 	RequiredTypes      []string                  `json:"required_types,omitempty"`
+	AllowedCategories  []string                  `json:"allowed_categories,omitempty"`
+	AllowedTypes       []string                  `json:"allowed_types,omitempty"`
 	Difficulty         map[string]map[string]int `json:"difficulty,omitempty"`
 	Dependencies       []Dependency              `json:"dependencies,omitempty"`
 	Notes              string                    `json:"notes,omitempty"`
@@ -58,7 +60,7 @@ type Technology struct {
 	Slug           string             `json:"slug"`
 	Name           string             `json:"name"`
 	Category       string             `json:"category"`
-	Type           string             `json:"type"`
+	Types          []string           `json:"types"`
 	Difficulty     float64            `json:"difficulty,omitempty"`
 	Stages         map[string]float64 `json:"stages,omitempty"`
 	StagesInvolved []string           `json:"stages_involved,omitempty"`

@@ -34,6 +34,10 @@ type ProjectStage struct {
 	Stage      string
 	Complexity float64
 	Progress   float64
+	// New fields for technologies and weights
+	Technologies string `gorm:"type:text"`  // JSON array of technology slugs
+	TechWeights  string `gorm:"type:text"`  // JSON map of tech -> weight
+	CurrentStage int    `gorm:"default:-1"` // Current stage index
 }
 
 func AutoMigrate(db *gorm.DB) error {

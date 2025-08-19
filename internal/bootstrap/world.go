@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"encoding/json"
 	"tech-mmo/server/internal/ecs"
 	"tech-mmo/server/internal/persistence"
 
@@ -31,8 +32,32 @@ func BootstrapWorldFromDB(ctx context.Context, world *ecs.World, db *gorm.DB) er
 	if loadedProjects, err := persistence.LoadAllProjects(ctx, db); err == nil {
 		for _, pr := range loadedProjects {
 			stages := make([]ecs.ProjectStageWork, 0, len(pr.Stages))
+			currentStage := -1
 			for _, st := range pr.Stages {
-				stages = append(stages, ecs.ProjectStageWork{Stage: st.Stage, Complexity: st.Complexity, Progress: st.Progress})
+				// Parse technologies from JSON
+				var technologies []string
+				if st.Technologies != "" {
+					json.Unmarshal([]byte(st.Technologies), &technologies)
+				}
+
+				// Parse tech weights from JSON
+				var techWeights map[string]float64
+				if st.TechWeights != "" {
+					json.Unmarshal([]byte(st.TechWeights), &techWeights)
+				}
+
+				stages = append(stages, ecs.ProjectStageWork{
+					Stage:        st.Stage,
+					Complexity:   st.Complexity,
+					Progress:     st.Progress,
+					Technologies: technologies,
+					TechWeights:  techWeights,
+				})
+
+				// Get current stage from the first stage that has it set
+				if currentStage == -1 && st.CurrentStage >= 0 {
+					currentStage = st.CurrentStage
+				}
 			}
 			proj := &ecs.ProjectComponent{
 				ProjectID:       pr.Project.ExternalID,
@@ -42,6 +67,7 @@ func BootstrapWorldFromDB(ctx context.Context, world *ecs.World, db *gorm.DB) er
 				Status:          pr.Project.Status,
 				Quality:         pr.Project.Quality,
 				Stages:          stages,
+				CurrentStage:    currentStage,
 			}
 			world.UpsertProjectFromExternal(proj)
 		}

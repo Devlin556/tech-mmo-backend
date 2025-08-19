@@ -4,6 +4,8 @@ import (
 	"tech-mmo/server/internal/content"
 	"tech-mmo/server/internal/ecs"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // RandomFromContent creates a player with several random skills and perks.
@@ -36,5 +38,5 @@ func RandomFromContent(cs *content.Store) *ecs.PlayerComponent {
 			perks = append(perks, cs.Perks[idx].Slug)
 		}
 	}
-	return &ecs.PlayerComponent{PlayerID: "", Skills: skills, Perks: perks, Motivation: 70}
+	return &ecs.PlayerComponent{PlayerID: uuid.NewString(), Skills: skills, Perks: perks, Motivation: 70}
 }

@@ -17,6 +17,7 @@ type Session struct {
 	State    *SessionState
 	PlayerID ecs.EntityID
 	WriteMu  sync.Mutex
+	Closed   bool // Track if connection is closed
 }
 
 type Hub struct {
@@ -31,12 +32,15 @@ var GlobalHub = NewHub()
 func (h *Hub) Register(sessionID string, conn *websocket.Conn, ctx context.Context, st *SessionState) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.sessions[sessionID] = &Session{Conn: conn, Ctx: ctx, State: st}
+	h.sessions[sessionID] = &Session{Conn: conn, Ctx: ctx, State: st, Closed: false}
 }
 
 func (h *Hub) Unregister(sessionID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if s, ok := h.sessions[sessionID]; ok {
+		s.Closed = true
+	}
 	delete(h.sessions, sessionID)
 }
 

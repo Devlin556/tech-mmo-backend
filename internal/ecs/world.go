@@ -129,6 +129,7 @@ func (w *World) Snapshot() (players []PlayerComponent, projects []ProjectCompone
 			Stages:          make([]ProjectStageWork, len(pr.Stages)),
 		}
 		copy(cpr.Stages, pr.Stages)
+		cpr.CurrentStage = pr.CurrentStage
 		projects = append(projects, cpr)
 	}
 	return
@@ -145,6 +146,7 @@ func (w *World) UpsertProjectFromExternal(p *ProjectComponent) EntityID {
 		existing.Quality = p.Quality
 		existing.CompanyID = p.CompanyID
 		existing.OwnerExternalID = p.OwnerExternalID
+		existing.CurrentStage = p.CurrentStage
 		existing.Stages = make([]ProjectStageWork, len(p.Stages))
 		copy(existing.Stages, p.Stages)
 		return id

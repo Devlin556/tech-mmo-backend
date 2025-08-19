@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"tech-mmo/server/internal/ecs"
 
@@ -80,7 +81,21 @@ func PersistSnapshot(ctx context.Context, db *gorm.DB, players []ecs.PlayerCompo
 		// Stages: naive replace for demo
 		db.WithContext(ctx).Where("project_id = ?", row.ID).Delete(&ProjectStage{})
 		for _, s := range pr.Stages {
-			st := ProjectStage{ProjectID: row.ID, Stage: s.Stage, Complexity: s.Complexity, Progress: s.Progress}
+			// Convert technologies array to JSON
+			technologiesJSON, _ := json.Marshal(s.Technologies)
+
+			// Convert tech weights map to JSON
+			techWeightsJSON, _ := json.Marshal(s.TechWeights)
+
+			st := ProjectStage{
+				ProjectID:    row.ID,
+				Stage:        s.Stage,
+				Complexity:   s.Complexity,
+				Progress:     s.Progress,
+				Technologies: string(technologiesJSON),
+				TechWeights:  string(techWeightsJSON),
+				CurrentStage: pr.CurrentStage,
+			}
 			if err := db.WithContext(ctx).Create(&st).Error; err != nil {
 				return err
 			}

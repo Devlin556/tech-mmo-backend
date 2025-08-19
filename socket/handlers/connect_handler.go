@@ -27,10 +27,15 @@ func HandleConnectRequest(
 		return err
 	}
 	pid := env.GetConnectRequest().GetPlayerId()
+	// If no player ID provided, create a new player with random skills
 	if pid == "" {
-		pid = ""
+		// Create new player with generated ID
+		player := playerdomain.RandomFromContent(services.Content)
+		*connPlayerID = world.CreatePlayerWithExternal(player.PlayerID, player)
+	} else {
+		// Try to get existing player or create new one
+		*connPlayerID = world.GetOrCreatePlayerByExternal(pid, func() *ecs.PlayerComponent { return playerdomain.RandomFromContent(services.Content) })
 	}
-	*connPlayerID = world.GetOrCreatePlayerByExternal(pid, func() *ecs.PlayerComponent { return playerdomain.RandomFromContent(services.Content) })
 	if err := transport.WritePB(ctx, conn, &pb.Envelope{Payload: &pb.Envelope_ConnectAck{ConnectAck: &pb.ConnectAck{SessionId: sessionID}}}); err != nil {
 		return err
 	}

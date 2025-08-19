@@ -2,6 +2,7 @@ package sim
 
 import (
 	"sync"
+	"tech-mmo/server/internal/content"
 	"tech-mmo/server/internal/ecs"
 	sys "tech-mmo/server/internal/systems"
 	"tech-mmo/server/internal/systems/development"
@@ -17,10 +18,10 @@ type Engine struct {
 	systems []sys.System
 }
 
-func NewEngine(w *ecs.World) *Engine {
+func NewEngine(w *ecs.World, contentStore *content.Store) *Engine {
 	e := &Engine{World: w, assign: make(Assignment)}
 	// Register domain systems
-	prog := development.NewProgressSystem(e.snapshotAssignments)
+	prog := development.NewProgressSystem(e.snapshotAssignments, contentStore)
 	e.systems = append(e.systems, prog)
 	return e
 }

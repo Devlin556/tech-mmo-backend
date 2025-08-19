@@ -67,7 +67,7 @@ func main() {
 		os.Exit(1)
 	}
 	// Player factory now handled in socket handlers
-	engine := sim.NewEngine(world)
+	engine := sim.NewEngine(world, contentStore)
 	// start global sim loop
 	go sim.RunLoop(ctx, engine, 250*time.Millisecond)
 

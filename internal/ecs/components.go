@@ -23,7 +23,8 @@ type ProjectComponent struct {
 	OwnerExternalID string
 
 	// New staged workflow
-	Stages []ProjectStageWork
+	Stages       []ProjectStageWork
+	CurrentStage int // index of the active stage; nextStage must be called to advance
 }
 
 // ProjectStageWork models a single stage of development with aggregated complexity and involved technologies

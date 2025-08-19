@@ -1,7 +1,9 @@
 package development
 
 import (
+	"fmt"
 	"math"
+	"tech-mmo/server/internal/content"
 	"tech-mmo/server/internal/ecs"
 	"time"
 )
@@ -9,10 +11,11 @@ import (
 // ProgressSystem advances project stages and applies player skill XP gains per tick.
 type ProgressSystem struct {
 	getAssignments func() map[ecs.EntityID]ecs.EntityID // projectID -> playerID
+	contentStore   *content.Store
 }
 
-func NewProgressSystem(getAssignments func() map[ecs.EntityID]ecs.EntityID) *ProgressSystem {
-	return &ProgressSystem{getAssignments: getAssignments}
+func NewProgressSystem(getAssignments func() map[ecs.EntityID]ecs.EntityID, contentStore *content.Store) *ProgressSystem {
+	return &ProgressSystem{getAssignments: getAssignments, contentStore: contentStore}
 }
 
 func (s *ProgressSystem) Tick(world *ecs.World, dt time.Duration) {
@@ -28,6 +31,7 @@ func (s *ProgressSystem) Tick(world *ecs.World, dt time.Duration) {
 			applyWorkResult(player, project, res)
 		}
 
+		// project marked done only when all stages completed and last stage is finished
 		done := true
 		for _, st := range project.Stages {
 			if st.Progress < st.Complexity {
@@ -64,63 +68,92 @@ type WorkResult struct {
 	SkillDeltas   []SkillDelta
 }
 
-// computeStagedWork computes progress delta and skill XP deltas for the first incomplete stage
+// computeStagedWork computes progress delta and skill XP deltas for the current stage
 func computeStagedWork(player *ecs.PlayerComponent, project *ecs.ProjectComponent, dt time.Duration) *WorkResult {
-	for si := range project.Stages {
-		stage := &project.Stages[si]
-		if stage.Progress >= stage.Complexity {
-			continue
+	// Work only on the current stage index, require explicit advancement via domain service
+	if project.CurrentStage < 0 || project.CurrentStage >= len(project.Stages) {
+		return nil
+	}
+	si := project.CurrentStage
+	stage := &project.Stages[si]
+	if stage.Progress >= stage.Complexity {
+		return nil
+	}
+
+	var totalWeight float64
+	var weightedSkill float64
+	for _, tech := range stage.Technologies {
+		// per-tech stage multiplier; default 1.0
+		weight := 1.0
+		if stage.TechWeights != nil {
+			if v, ok := stage.TechWeights[tech]; ok && v > 0 {
+				weight = v
+			}
 		}
-		var totalWeight float64
-		var weightedSkill float64
+		totalWeight += weight
+		st, ok := player.Skills[tech]
+		if !ok {
+			st = ecs.SkillState{Level: 1, XP: 0}
+		}
+		weightedSkill += float64(st.Level) * weight
+	}
+	avgSkill := 0.0
+	if totalWeight > 0 {
+		avgSkill = weightedSkill / totalWeight
+	}
+	motivationFactor := 1.0 + (player.Motivation-50.0)/100.0
+	efficiency := (0.5 + avgSkill/100.0) * motivationFactor
+	baseRate := 1.0
+	delta := baseRate * efficiency * dt.Seconds()
+
+	deltas := make([]SkillDelta, 0, len(stage.Technologies))
+	if len(stage.Technologies) > 0 {
+		var sumWeights float64
+		weights := make(map[string]float64, len(stage.Technologies))
 		for _, tech := range stage.Technologies {
-			weight := 1.0
-			totalWeight += weight
-			st, ok := player.Skills[tech]
-			if !ok {
+			w := 1.0
+			if stage.TechWeights != nil {
+				if v, ok := stage.TechWeights[tech]; ok && v > 0 {
+					w = v
+				}
+			}
+			weights[tech] = w
+			sumWeights += w
+		}
+		if sumWeights <= 0 {
+			sumWeights = float64(len(stage.Technologies))
+			for _, tech := range stage.Technologies {
+				weights[tech] = 1.0
+			}
+		}
+		for _, tech := range stage.Technologies {
+			st, exists := player.Skills[tech]
+			if !exists {
 				st = ecs.SkillState{Level: 1, XP: 0}
 			}
-			weightedSkill += float64(st.Level) * weight
-		}
-		avgSkill := 0.0
-		if totalWeight > 0 {
-			avgSkill = weightedSkill / totalWeight
-		}
-		motivationFactor := 1.0 + (player.Motivation-50.0)/100.0
-		efficiency := (0.5 + avgSkill/100.0) * motivationFactor
-		baseRate := 1.0
-		delta := baseRate * efficiency * dt.Seconds()
 
-		deltas := make([]SkillDelta, 0, len(stage.Technologies))
-		if len(stage.Technologies) > 0 {
-			var sumWeights float64
-			weights := make(map[string]float64, len(stage.Technologies))
-			for _, tech := range stage.Technologies {
-				w := 1.0
-				if stage.TechWeights != nil {
-					if v, ok := stage.TechWeights[tech]; ok && v > 0 {
-						w = v
-					}
-				}
-				weights[tech] = w
-				sumWeights += w
+			// Calculate portion based on weight
+			portion := delta * (weights[tech] / sumWeights)
+
+			// Calculate gain considering current skill level
+			// Higher level skills gain XP slower (diminishing returns)
+			levelFactor := 1.0 - (float64(st.Level) / 100.0)
+			// Ensure minimum gain for very high level skills
+			if levelFactor < 0.1 {
+				levelFactor = 0.1
 			}
-			if sumWeights <= 0 {
-				sumWeights = float64(len(stage.Technologies))
-				for _, tech := range stage.Technologies {
-					weights[tech] = 1.0
-				}
-			}
-			for _, tech := range stage.Technologies {
-				st := player.Skills[tech]
-				portion := delta * (weights[tech] / sumWeights)
-				gain := 1.0 * portion * (1.0 - float64(st.Level)/100.0)
-				deltas = append(deltas, SkillDelta{Tech: tech, XPGain: gain})
-			}
+
+			// Apply technology features that affect learning speed
+			learningSpeedMultiplier := getTechnologyLearningSpeedMultiplier(tech)
+
+			gain := portion * levelFactor * learningSpeedMultiplier
+
+			deltas = append(deltas, SkillDelta{Tech: tech, XPGain: gain})
+			fmt.Printf("Skill %s (level %d) gain %f (weight: %f, portion: %f, levelFactor: %f, learningSpeed: %f)\n",
+				tech, st.Level, gain, weights[tech], portion, levelFactor, learningSpeedMultiplier)
 		}
-		return &WorkResult{IsStaged: true, StageIndex: si, ProgressDelta: delta, SkillDeltas: deltas}
 	}
-	return nil
+	return &WorkResult{IsStaged: true, StageIndex: si, ProgressDelta: delta, SkillDeltas: deltas}
 }
 
 func applyWorkResult(player *ecs.PlayerComponent, project *ecs.ProjectComponent, res *WorkResult) {
@@ -147,5 +180,29 @@ func applyWorkResult(player *ecs.PlayerComponent, project *ecs.ProjectComponent,
 			st.XP = 0
 		}
 		player.Skills[d.Tech] = st
+	}
+}
+
+// getTechnologyLearningSpeedMultiplier returns a multiplier based on technology features that affect learning speed
+func getTechnologyLearningSpeedMultiplier(tech string) float64 {
+	// TODO: Implement proper content store access to get technology features
+	// For now, return default values based on technology type
+	switch tech {
+	case "PY", "JS", "TS", "PHP", "RB":
+		return 1.2 // Web languages are easier to learn
+	case "GO", "RUST", "CPP":
+		return 0.8 // Systems languages are harder to learn
+	case "JAVA", "CSHARP":
+		return 1.0 // Enterprise languages are moderate
+	case "REACT", "VUE", "ANGULAR":
+		return 1.1 // Frontend frameworks are moderately easy
+	case "DJANGO", "FLASK", "SPRING":
+		return 1.0 // Backend frameworks are moderate
+	case "POSTGRES", "MYSQL", "MONGODB":
+		return 0.9 // Databases are slightly harder
+	case "DOCKER", "K8S":
+		return 0.8 // DevOps tools are harder
+	default:
+		return 1.0
 	}
 }
